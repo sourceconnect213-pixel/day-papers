@@ -1,6 +1,7 @@
 """Google Drive credentials for the GitHub Action.
 
-Preferred: GOOGLE_OAUTH_JSON = {"client_id": "...", "client_secret": "...", "refresh_token": "..."}
+Preferred: GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET + GOOGLE_REFRESH_TOKEN
+  (or one GOOGLE_OAUTH_JSON = {"client_id": "...", "client_secret": "...", "refresh_token": "..."})
   (files are uploaded as YOU, so they use your own Drive storage).
 Fallback:  GOOGLE_SERVICE_ACCOUNT_JSON (works for reading/creating folders, but
   Google does not give service accounts storage for uploads into a personal Drive).
@@ -13,16 +14,24 @@ import os
 SCOPES = ["https://www.googleapis.com/auth/drive"]
 
 
+def _separate_oauth() -> dict | None:
+    keys = ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN")
+    vals = [os.environ.get(k, "").strip() for k in keys]
+    if all(vals):
+        return {"client_id": vals[0], "client_secret": vals[1], "refresh_token": vals[2]}
+    return None
+
+
 def has_drive_credentials() -> bool:
-    return bool(os.environ.get("GOOGLE_OAUTH_JSON", "").strip() or os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip())
+    return bool(_separate_oauth() or os.environ.get("GOOGLE_OAUTH_JSON", "").strip() or os.environ.get("GOOGLE_SERVICE_ACCOUNT_JSON", "").strip())
 
 
 def drive_credentials():
     oauth = os.environ.get("GOOGLE_OAUTH_JSON", "").strip()
-    if oauth:
+    info = _separate_oauth() or (json.loads(oauth) if oauth else None)
+    if info:
         from google.oauth2.credentials import Credentials
 
-        info = json.loads(oauth)
         return Credentials(
             token=None,
             refresh_token=info["refresh_token"],
