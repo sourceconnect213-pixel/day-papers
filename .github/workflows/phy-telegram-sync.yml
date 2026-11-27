@@ -38,7 +38,12 @@ jobs:
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
           TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
           TELEGRAM_CHANNEL: ${{ vars.TELEGRAM_CHANNEL || 'ictfromabc28' }}
-        run: python scripts/phy_pipeline.py telegram
+        run: |
+          if [ -z "$TELEGRAM_SESSION" ]; then
+            echo "Telegram secrets not set yet — skipping Telegram, using Google Drive only."
+          else
+            python scripts/phy_pipeline.py telegram
+          fi
 
       - name: Anything new?
         id: check
