@@ -36,6 +36,7 @@ jobs:
         run: python scripts/phy_pipeline.py drive-bootstrap
 
       - name: 2. Download new PHY papers from Telegram
+        continue-on-error: true   # a Telegram problem must not stop the Drive sync
         env:
           TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
           TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
