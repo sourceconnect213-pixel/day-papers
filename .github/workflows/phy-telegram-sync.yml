@@ -1,0 +1,71 @@
+name: PHY Day Paper Telegram Sync
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # every hour (PHY papers arrive Saturday/Sunday night)
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: phy-telegram-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: pip install "PyMuPDF==1.26.7" telethon google-api-python-client google-auth
+
+      - name: 1. Copy complete PHY pairs already in Google Drive
+        env:
+          GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: python scripts/phy_pipeline.py drive-bootstrap
+
+      - name: 2. Download new PHY papers from Telegram
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          TELEGRAM_SESSION: ${{ secrets.TELEGRAM_SESSION }}
+          TELEGRAM_CHANNEL: ${{ vars.TELEGRAM_CHANNEL || 'ictfromabc28' }}
+        run: python scripts/phy_pipeline.py telegram
+
+      - name: Anything new?
+        id: check
+        run: |
+          if [ -f /tmp/phy-new.json ] && python -c "import json,sys; sys.exit(0 if json.load(open('/tmp/phy-new.json'))['papers'] else 1)"; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "new=false" >> "$GITHUB_OUTPUT"
+            echo "No new PHY paper — nothing to do."
+          fi
+
+      - name: 3. Crop + verify answers (same check Vercel runs)
+        if: steps.check.outputs.new == 'true'
+        run: python scripts/crop_phy_auto.py
+
+      - name: 4. Upload raw PDFs and crops to Google Drive
+        if: steps.check.outputs.new == 'true'
+        env:
+          GOOGLE_OAUTH_JSON: ${{ secrets.GOOGLE_OAUTH_JSON }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+        run: python scripts/phy_pipeline.py drive-sync
+
+      - name: 5. Commit source PDFs (Vercel deploys automatically)
+        if: steps.check.outputs.new == 'true'
+        run: |
+          git config user.name "phy-sync-bot"
+          git config user.email "phy-sync-bot@users.noreply.github.com"
+          git add sources/phy-auto/*.pdf
+          PAPERS=$(python -c "import json;print(', '.join('PHY %02d'%n for n in json.load(open('/tmp/phy-new.json'))['papers']))")
+          git diff --cached --quiet || { git commit -m "Add $PAPERS from Telegram/Drive"; git push; }
