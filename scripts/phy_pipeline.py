@@ -156,8 +156,10 @@ async def _telegram() -> None:
     from telethon import TelegramClient
     from telethon.sessions import StringSession
 
-    api_id, api_hash = os.environ.get("TELEGRAM_API_ID", ""), os.environ.get("TELEGRAM_API_HASH", "")
-    session = os.environ.get("TELEGRAM_SESSION", "")
+    api_id = os.environ.get("TELEGRAM_API_ID", "").strip()
+    api_hash = os.environ.get("TELEGRAM_API_HASH", "").strip()
+    # Pasted secrets often pick up spaces or line breaks; a session string never contains any.
+    session = "".join(os.environ.get("TELEGRAM_SESSION", "").split())
     if not (api_id and api_hash and session):
         raise RuntimeError("TELEGRAM_API_ID / TELEGRAM_API_HASH / TELEGRAM_SESSION secrets are missing")
 
