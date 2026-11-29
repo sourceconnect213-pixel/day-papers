@@ -3,7 +3,12 @@ name: PHY Day Paper Telegram Sync
 on:
   schedule:
     - cron: "17 * * * *"   # every hour (PHY papers arrive Saturday/Sunday night)
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      resync:
+        description: "Re-upload crops to Drive for these PHY numbers (e.g. 34 or 34,35)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -51,7 +56,20 @@ jobs:
 
       - name: Anything new?
         id: check
+        env:
+          RESYNC: ${{ github.event.inputs.resync }}
         run: |
+          if [ -n "$RESYNC" ]; then
+            python - <<'PY'
+          import json, os
+          from pathlib import Path
+          p = Path("/tmp/phy-new.json")
+          data = json.loads(p.read_text()) if p.exists() else {"papers": []}
+          extra = [int(x) for x in os.environ["RESYNC"].replace(" ", "").split(",") if x]
+          data["papers"] = sorted(set(data["papers"]) | set(extra))
+          p.write_text(json.dumps(data))
+          PY
+          fi
           if [ -f /tmp/phy-new.json ] && python -c "import json,sys; sys.exit(0 if json.load(open('/tmp/phy-new.json'))['papers'] else 1)"; then
             echo "new=true" >> "$GITHUB_OUTPUT"
           else

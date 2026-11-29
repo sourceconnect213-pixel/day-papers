@@ -23,7 +23,8 @@ from pathlib import Path
 import fitz
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crop_phy_28_32 import crop, marking_answer, sections, text_in  # noqa: E402
+import crop_phy_28_32 as base  # noqa: E402
+from crop_phy_28_32 import crop, marking_answer, text_in  # noqa: E402
 
 FIRST_AUTO_PAPER = 33
 ASSET_VERSION_PREFIX = "auto"
@@ -36,6 +37,43 @@ def answer_table(questions: fitz.Document) -> list[int]:
     if not pairs or numbers != list(range(1, len(pairs) + 1)):
         raise ValueError(f"could not read the printed answer table (found {pairs})")
     return [int(a) for _, a in pairs]
+
+
+def question_margin(pdf: fitz.Document) -> float:
+    """x position of the printed question numbers ('1.', '2.' …) in this PDF.
+
+    PHY 28-32 print them at x≈51; newer papers vary (PHY 34: x≈56), so the
+    margin is read from the first '1.' near the left edge.
+    """
+    for page in pdf:
+        for x0, _y0, _x1, _y1, token, *_ in page.get_text("words"):
+            if token == "1." and x0 < 80:
+                return x0
+    raise ValueError("could not find question 1")
+
+
+def sections(pdf: fitz.Document, count: int, paper: bool = False):
+    """Same section logic as the verified PHY 28-32 build, with the margin
+    window centred on this PDF's own question-number column."""
+    margin = question_margin(pdf)
+    real_get_text = fitz.Page.get_text
+
+    def shifted(page, option="text", *args, **kwargs):
+        out = real_get_text(page, option, *args, **kwargs)
+        if option != "words":
+            return out
+        # Move only the question-number tokens in this column into the 49-54
+        # window the base code expects; geometry used for cropping is unchanged.
+        return [
+            (51.5, *w[1:]) if re.fullmatch(r"\d{1,2}\.", w[4]) and abs(w[0] - margin) <= 2.5 else w
+            for w in out
+        ]
+
+    fitz.Page.get_text = shifted
+    try:
+        return base.sections(pdf, count, paper=paper)
+    finally:
+        fitz.Page.get_text = real_get_text
 
 
 def process_paper(n: int, src: Path, assets: Path) -> dict:
